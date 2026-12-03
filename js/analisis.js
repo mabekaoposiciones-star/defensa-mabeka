@@ -97,10 +97,11 @@ export class AnalizadorVideo {
     return { c: medidasCara(rf), p: rp ? medidasPose(rp) : undefined };
   }
   // Calibración: la persona mira a la cámara unos segundos.
-  async calibrar(video, segundos = 2.5, onProg = () => {}) {
+  async calibrar(video, segundos = 2.5, onProg = () => {}, parar = () => false) {
     if (!this.disponible) return false;
     const muestras = [], t0 = performance.now();
     while (performance.now() - t0 < segundos * 1000) {
+      if (parar()) return false;
       if (video.readyState >= 2) { const { c } = this._detect(video, performance.now()); if (c) muestras.push(c); }
       onProg((performance.now() - t0) / (segundos * 1000));
       await new Promise(r => setTimeout(r, 90));

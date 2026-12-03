@@ -31,9 +31,10 @@ const MAX_VIDEOS = 8;
 /* ---------- configuración ---------- */
 const DEF = { nombre: '', opcion: 'A', tipo: 'PD', conv: 'murcia', min: 30, fase: null, blk: { PD: [], PI: [] }, apertura: '', cierre: '', emerg: '', nee: '',
   b: { tema: '', l: ['', '', '', '', ''] }, bmin: 3, analizar: true, transcribir: !movil && transcripcionDisponible(), ocultar: false, avance: 'manual', leer: true, camara: 'user',
+  carta: { id: 'ap', seg: null, est: 'uno', libre: '', kw: null }, incl: { PD: null, PI: null }, rapido: false,
   rutina: 'Respiración 4-2-6 cinco veces.\nPosición de anclaje 30 segundos: pies a la altura de los hombros, manos juntas a la cintura.\nFrase de apertura en voz baja.', temas: D.TEMAS_MINUTO.slice(0, 10).join('\n'), cinco: ['', '', '', '', ''] };
 let cfg = Object.assign({}, DEF, load('cfg', {}));
-cfg.blk = Object.assign({ PD: [], PI: [] }, cfg.blk); cfg.b = Object.assign({}, DEF.b, cfg.b);
+cfg.blk = Object.assign({ PD: [], PI: [] }, cfg.blk); cfg.b = Object.assign({}, DEF.b, cfg.b); cfg.carta = Object.assign({}, DEF.carta, cfg.carta); cfg.incl = Object.assign({ PD: null, PI: null }, cfg.incl);
 const guardarCfg = () => save('cfg', cfg);
 
 function bloques(tipo = cfg.tipo) {
@@ -77,6 +78,33 @@ function bloquesTarea(n) {
   const b = bloques().find(x => x.tarea === n);
   return [{ n: 'Apertura breve', p: 30, kw: 'Frase de enlace con la dimensión que defiendes' }, { n: b.n, p: 360, kw: b.kw, enlace: b.enlace }, { n: 'Cierre breve', p: 30, kw: 'Una frase que cierre el bloque' }];
 }
+// Catálogo de partes sueltas para practicar «a la carta»
+function piezas() {
+  const L = [];
+  const B = bloques();
+  L.push({ id: 'ap', g: 'Mi defensa', n: 'Apertura', kw: cfg.apertura || 'Les presento un… para… en…', seg: 60 });
+  L.push({ id: 'frase', g: 'Mi defensa', n: 'Mi programación en una frase', kw: 'Documento, etapa, contexto y número de unidades', seg: 30 });
+  L.push({ id: 'hilo', g: 'Mi defensa', n: 'Un hilo completo con mi NEE estrella', kw: (cfg.nee ? cfg.nee + ': ' : '') + 'necesidad → objetivo → competencia → criterio → saber', seg: 120 });
+  L.push({ id: 'ci', g: 'Mi defensa', n: 'Cierre', kw: cfg.cierre || 'En resumen, el plan responde a… con… y lo evalúo con…', seg: 45 });
+  L.push({ id: 'emerg', g: 'Mi defensa', n: 'Cierre de emergencia', kw: cfg.emerg || 'Una frase de 15 segundos', seg: 20 });
+  B.forEach((b, i) => {
+    if (!b.tarea) return;
+    const g = 'Bloque ' + b.n;
+    L.push({ id: 'b' + b.tarea, g, n: 'Todo el bloque · ' + b.n.replace(/^\d · /, ''), kw: b.kw, seg: 360, enlace: b.enlace });
+    b.chk.forEach((x, j) => L.push({ id: 'c' + b.tarea + '-' + j, g, n: x.replace(/\.$/, ''), kw: x.replace(/\.$/, ''), seg: 120 }));
+  });
+  for (const op of ['A', 'B']) D.SEMANAS.forEach(w => { const t = w[op]; if (t[0] === 'sim' || t[0] === 'preg') return; L.push({ id: op + w.w, g: op === 'A' ? 'Refuerzos del plan · opción A' : 'Temario y casos · opción B', n: 'Semana ' + w.w + ' · ' + t[1].replace(/^(Refuerzo T\d · |ENTREGA TAREA \d · )/, ''), kw: '', seg: Math.min(t[2], 420) }); });
+  L.push({ id: 'libre', g: 'Otro', n: 'Otro tema (lo escribo yo)', kw: '', seg: 180 });
+  return L;
+}
+const pieza = id => piezas().find(p => p.id === id) || piezas()[0];
+function bloquesCarta() {
+  const c = cfg.carta, p = pieza(c.id), seg = c.seg || p.seg, n = c.id === 'libre' ? (c.libre || 'Mi tema') : p.n;
+  const kw = c.kw != null && c.kw !== '' ? c.kw : p.kw;
+  if (c.est === 'adc' && seg >= 60) return [{ n: 'Apertura', p: Math.round(seg * 0.15), kw: 'Una frase que presente lo que vas a contar' }, { n, p: Math.round(seg * 0.7), kw, enlace: p.enlace }, { n: 'Cierre', p: Math.round(seg * 0.15), kw: 'Una frase que lo cierre' }];
+  return [{ n, p: seg, kw, enlace: p.enlace }];
+}
+const inclDe = () => cfg.incl[cfg.tipo] || bloques().map(b => b.id);
 function preguntasDia(forzar) {
   const k = 'preg-' + hoyISO(); let q = load(k, null);
   if (!q || forzar) { const blq = D.BATERIA.slice().sort(() => Math.random() - 0.5).slice(0, 3); q = blq.map(b => [b[0], pick(b[2])]); save(k, q); }
@@ -97,11 +125,18 @@ function construirModo(modo, extra) {
     case 'corta': return { modo, titulo: 'Práctica corta (' + cfg.bmin + ' min)' + (cfg.opcion === 'B' && cfg.b.tema ? ' · ' + cfg.b.tema : ''), bloques: bloquesCortos(cfg.bmin * 60, cfg.b.tema || 'Desarrollo') };
     case 'apertura': return { modo, titulo: 'Apertura y cierre sin papel', bloques: [{ n: 'Apertura', p: 75, kw: cfg.apertura || 'Escribe tu frase de apertura en «Mi guion»' }, { n: 'Cierre', p: 45, kw: cfg.cierre || 'Escribe tu frase de cierre en «Mi guion»' }] };
     case 'tarea1': case 'tarea2': case 'tarea3': case 'tarea4': return { modo, titulo: 'Tarea oral ' + modo.slice(-1) + ' · ' + bloques().find(x => x.tarea === +modo.slice(-1)).n.replace(/^\d · /, ''), bloques: bloquesTarea(+modo.slice(-1)) };
-    case 'completa': return { modo, titulo: 'Defensa completa (' + cfg.min + ' min)', bloques: bloquesDefensa(cfg.min) };
+    case 'completa': {
+      const inc = inclDe(), B = bloques(), todos = inc.length === B.length;
+      if (todos) return { modo, titulo: 'Defensa completa (' + cfg.min + ' min)', bloques: bloquesDefensa(cfg.min) };
+      const sel = bloquesDefensa(cfg.min).map((x, i) => Object.assign(x, { p: Math.round((+B[i].t || 0) * 60), id: B[i].id })).filter(x => inc.includes(x.id));
+      return { modo, titulo: 'Defensa por partes: ' + sel.map(x => x.n.replace(/^\d · /, '').split(',')[0]).join(' + '), bloques: sel.length ? sel : bloquesDefensa(cfg.min) };
+    }
+    case 'carta': { const b = bloquesCarta(); const seg = b.reduce((a, x) => a + x.p, 0); return { modo, titulo: (cfg.carta.id === 'libre' ? (cfg.carta.libre || 'Mi tema') : pieza(cfg.carta.id).n) + ' (' + fmt(seg) + ')', bloques: b }; }
     case 'preguntas': { const q = (extra && extra.qs) || preguntasDia(); const seg = (extra && extra.seg) || 120; return { modo, titulo: q.length === 1 ? 'Pregunta del tribunal' : q.length + ' preguntas del tribunal', bloques: q.map((x, i) => ({ n: 'Pregunta ' + (i + 1), p: seg, kw: x[1], q: x[1] })) }; }
   }
 }
 const MODOS = [
+  ['carta', 'A la carta', 'Cualquier parte suelta, con la duración que quieras. Empiezas en un momento.'],
   ['semana', 'Lo de esta semana', 'La grabación que marca tu plan.'],
   ['corta', 'Práctica corta', 'Apertura, 3 ideas y cierre. Las metas se cuentan en 3 minutos.'],
   ['apertura', 'Apertura y cierre', '2 minutos para decirlas sin mirar el papel.'],
@@ -109,7 +144,7 @@ const MODOS = [
   ['tarea2', 'Tarea oral 2', 'Elementos del currículo · 6-7 min.'],
   ['tarea3', 'Tarea oral 3', 'Metodología · 6-7 min.'],
   ['tarea4', 'Tarea oral 4', 'Evaluación · 6-7 min.'],
-  ['completa', 'Defensa completa', 'Todos los bloques con el tiempo de tu convocatoria.'],
+  ['completa', 'Defensa completa o por partes', 'Todos los bloques o solo los que elijas.'],
   ['preguntas', 'Preguntas del tribunal', '3 preguntas de bloques distintos · 2 min cada una.']
 ];
 let modoSel = 'semana', modoExtra = null;
@@ -180,15 +215,16 @@ function vInicio() {
     </div>
   </div>
   <details style="margin-top:16px"><summary>Calendario completo · Opción ${cfg.opcion}</summary>
-    <div class="scroll"><table class="stack-t"><thead><tr><th>Semana</th><th>Fase</th><th>Qué grabas</th><th class="num">Duración</th></tr></thead><tbody>
-    ${D.SEMANAS.map(x => { const t = cfg.opcion === 'A' ? x.A : x.B; return `<tr ${x.w === s.w ? 'style="background:var(--tint)"' : ''}><td><b>${x.w}</b> · ${fechaCorta(x.ini)}</td><td>${x.f}</td><td>${esc(t[1])}</td><td class="num">${fmt(t[2])}</td></tr>`; }).join('')}
+    <div class="scroll"><table class="stack-t"><thead><tr><th>Semana</th><th>Fase</th><th>Qué grabas</th><th class="num">Duración</th><th></th></tr></thead><tbody>
+    ${D.SEMANAS.map(x => { const t = cfg.opcion === 'A' ? x.A : x.B; return `<tr ${x.w === s.w ? 'style="background:var(--tint)"' : ''}><td><b>${x.w}</b> · ${fechaCorta(x.ini)}</td><td>${x.f}</td><td>${esc(t[1])}</td><td class="num">${fmt(t[2])}</td><td>${t[0] === 'sim' || t[0] === 'preg' ? '' : `<button class="sm ghost" data-prac="${cfg.opcion}${x.w}">Practicar</button>`}</td></tr>`; }).join('')}
     </tbody></table></div><p class="note">Semana Santa (22-28 de marzo de 2027): no hay grabación.</p></details>`;
   const nom = $('#i-nomok'); if (nom) nom.onclick = () => { const v = $('#i-nom').value.trim(); if (v) { cfg.nombre = v; guardarCfg(); vInicio(); } };
   $$('[data-op]').forEach(b => b.onclick = () => { cfg.opcion = b.dataset.op; guardarCfg(); vInicio(); });
   $$('[data-f]').forEach(b => b.onclick = () => { cfg.fase = +b.dataset.f; guardarCfg(); vInicio(); });
   const fa = $('#i-faseauto'); if (fa) fa.onclick = () => { cfg.fase = null; guardarCfg(); vInicio(); };
   $('#i-grabar').onclick = () => { modoSel = 'semana'; modoExtra = null; ir('ensayo'); };
-  $('#i-otra').onclick = () => { ir('ensayo'); };
+  $('#i-otra').onclick = () => { modoSel = 'carta'; modoExtra = null; ir('ensayo'); };
+  $$('#v-inicio [data-prac]').forEach(b => b.onclick = () => practicar(b.dataset.prac));
 }
 
 /* =========================================================
@@ -232,13 +268,13 @@ function vGuion() {
   </div>
   <h3 style="margin:22px 0 10px">Mis bloques</h3>
   <div id="g-blks">${B.map((b, i) => `<div class="blk">
-    <div class="blk-h"><div class="blk-n">${esc(b.n)}${b.tarea ? ` <span class="tag soft">Tarea oral ${b.tarea}</span>` : ''}</div>
+    <div class="blk-h"><div class="blk-n">${esc(b.n)}${b.tarea ? ` <span class="tag soft">Tarea oral ${b.tarea}</span>` : ''}<div class="row" style="margin-top:6px;gap:6px"><button class="sm" data-prac="${b.tarea ? 'b' + b.tarea : b.id}" data-seg="${b.tarea ? 360 : ''}">Practicar este bloque</button></div></div>
     <div><label for="g-t${i}">Minutos</label><input id="g-t${i}" type="number" step="0.5" min="0" data-i="${i}" data-k="t" value="${b.t}"></div></div>
     <label for="g-kw${i}" style="margin-top:8px">Palabras clave (las verás en grande al grabar)</label><input id="g-kw${i}" data-i="${i}" data-k="kw" value="${esc(b.kw)}">
     ${b.tarea ? `<label for="g-en${i}" style="margin-top:8px">Frase de enlace para empezar este bloque</label><input id="g-en${i}" data-i="${i}" data-k="enlace" value="${esc(b.enlace)}" placeholder="A continuación, explicaré…">` : ''}
     <details style="margin-top:10px"><summary>Lo que puntúa el tribunal${b.chk.length ? ' y qué decir' : ''}</summary>
       <ul class="dots-l">${b.ind.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-      ${b.chk.length ? `<h4 style="margin-top:8px">Qué decir</h4><ul class="clean">${b.chk.map((x, j) => { const k = 'chk-' + cfg.tipo + '-' + i + '-' + j; return `<li><label class="check"><input type="checkbox" data-chk="${k}" ${load(k, false) ? 'checked' : ''}><span>${esc(x)}</span></label></li>`; }).join('')}</ul>` : ''}
+      ${b.chk.length ? `<h4 style="margin-top:8px">Qué decir</h4><ul class="clean">${b.chk.map((x, j) => { const k = 'chk-' + cfg.tipo + '-' + i + '-' + j; return `<li class="row" style="gap:6px;flex-wrap:nowrap"><label class="check" style="flex:1"><input type="checkbox" data-chk="${k}" ${load(k, false) ? 'checked' : ''}><span>${esc(x)}</span></label><button class="sm ghost" data-prac="c${b.tarea}-${j}" title="Practicar solo esto">▶ 2 min</button></li>`; }).join('')}</ul>` : ''}
     </details></div>`).join('')}</div>
   <p class="sum" id="g-sum"></p>
   <div class="row"><button id="g-rep">Ajustar los minutos a ${cfg.min} min</button><button class="pri" id="g-go">Grabar la defensa completa</button></div>
@@ -262,6 +298,7 @@ function vGuion() {
   for (const [id, k] of [['g-ap', 'apertura'], ['g-ci', 'cierre'], ['g-em', 'emerg'], ['g-nee', 'nee']]) $('#' + id).oninput = e => { cfg[k] = e.target.value; guardarCfg(); };
   $$('#g-blks [data-i]').forEach(inp => inp.oninput = () => { setBloque(+inp.dataset.i, inp.dataset.k, inp.dataset.k === 't' ? Math.max(0, +inp.value || 0) : inp.value); sum(); });
   $$('[data-chk]').forEach(c => c.onchange = () => save(c.dataset.chk, c.checked));
+  $$('#v-guion [data-prac]').forEach(b => b.onclick = () => practicar(b.dataset.prac, +b.dataset.seg || null));
   $('#g-rep').onclick = () => { const B2 = bloques(); const s = B2.reduce((a, b) => a + (+b.t || 0), 0) || 1; const objetivo = cfg.min - 0.5; B2.forEach((b, i) => setBloque(i, 't', Math.max(0.5, Math.round((+b.t || 0) * objetivo / s * 2) / 2))); vGuion(); };
   $('#g-go').onclick = () => { modoSel = 'completa'; modoExtra = null; ir('ensayo'); };
 }
@@ -281,11 +318,14 @@ function vEnsayo() {
     <div class="card">
       <span class="tag mag">Fase ${F.n} · ${esc(F.t)}</span>
       <h3 style="margin-top:8px">${esc(m.titulo)}</h3>
-      <ol class="plan-l clean" style="margin-top:8px">${m.bloques.map(b => `<li><span><b>${esc(b.n)}</b>${b.kw ? `<br><span class="note">${esc(b.kw)}</span>` : ''}</span><span>${fmt(b.p)}</span></li>`).join('')}</ol>
+      ${modoSel === 'carta' ? cartaHTML() : ''}
+      ${modoSel === 'completa' ? `<p class="note" style="margin-top:8px">Marca los bloques que quieres practicar hoy.</p><ul class="clean" style="margin-top:4px">${bloques().map(b => `<li><label class="check"><input type="checkbox" data-incl="${b.id}" ${inclDe().includes(b.id) ? 'checked' : ''}><span><b>${esc(b.n)}</b> · ${fmtMin(b.t)} min${b.kw ? `<br><span class="note">${esc(b.kw)}</span>` : ''}</span></label></li>`).join('')}</ul><div class="row"><button class="sm ghost" id="e-todos">Todos</button><button class="sm ghost" id="e-ninguno">Ninguno</button></div>` :
+      `<ol class="plan-l clean" style="margin-top:8px">${m.bloques.map(b => `<li><span><b>${esc(b.n)}</b>${b.kw ? `<br><span class="note">${esc(b.kw)}</span>` : ''}</span><span>${fmt(b.p)}</span></li>`).join('')}</ol>`}
       <p class="sum">Total previsto: ${fmt(total)}</p>
       ${F.metas.length ? `<div class="msg">🎯 ${F.metas.map(esc).join('<br>🎯 ')}</div>` : ''}
       <button class="pri" id="e-go" style="width:100%;min-height:56px;font-size:18px;margin-top:6px">Empezar a grabar</button>
-      <p class="note" style="margin-top:8px">Antes de empezar, la app te pedirá que mires a la cámara 3 segundos para calibrar la mirada.</p>
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="e-rap" ${cfg.rapido ? 'checked' : ''}><span><b>Inicio rápido</b> <span class="note">· sin calibrar la mirada ni cuenta atrás. Empieza a grabar al momento; la mirada se mide algo peor.</span></span></label>
+      ${cfg.rapido ? '' : '<p class="note">Antes de empezar, la app te pedirá que mires a la cámara 3 segundos para calibrar la mirada. Puedes saltarlo.</p>'}
     </div>
     <div class="card stack">
       <div class="toggles">
@@ -309,8 +349,35 @@ function vEnsayo() {
   const le = $('#e-le'); if (le) le.onchange = e => { cfg.leer = e.target.checked; guardarCfg(); };
   $('#e-av').onchange = e => { cfg.avance = e.target.value; guardarCfg(); };
   $('#e-cam').onchange = e => { cfg.camara = e.target.value; guardarCfg(); };
-  $('#e-go').onclick = () => grabar(m);
+  $('#e-go').onclick = () => grabar(construirModo(modoSel, modoExtra));
+  $('#e-rap').onchange = e => { cfg.rapido = e.target.checked; guardarCfg(); vEnsayo(); };
+  $$('[data-incl]').forEach(c => c.onchange = () => { const ids = $$('[data-incl]').filter(x => x.checked).map(x => x.dataset.incl); cfg.incl[cfg.tipo] = ids.length ? ids : null; guardarCfg(); vEnsayo(); });
+  const todos = $('#e-todos'); if (todos) { todos.onclick = () => { cfg.incl[cfg.tipo] = null; guardarCfg(); vEnsayo(); }; $('#e-ninguno').onclick = () => { cfg.incl[cfg.tipo] = [bloques()[1].id]; guardarCfg(); vEnsayo(); }; }
+  enlazarCarta();
 }
+const DURS = [[30, '30 s'], [60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min'], [420, '7 min']];
+function cartaHTML() {
+  const c = cfg.carta, P = piezas(), p = pieza(c.id), seg = c.seg || p.seg;
+  const grupos = [...new Set(P.map(x => x.g))].filter(g => cfg.opcion === 'B' ? !g.startsWith('Bloque') && g !== 'Refuerzos del plan · opción A' : g !== 'Temario y casos · opción B');
+  return `<div class="stack" style="margin-top:10px">
+    <div><label for="c-pz">¿Qué quieres practicar?</label><select id="c-pz">${grupos.map(g => `<optgroup label="${esc(g)}">${P.filter(x => x.g === g).map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>${esc(x.n.length > 90 ? x.n.slice(0, 88) + '…' : x.n)}</option>`).join('')}</optgroup>`).join('')}</select></div>
+    ${c.id === 'libre' ? `<div><label for="c-lib">Tu tema</label><input id="c-lib" value="${esc(c.libre)}" placeholder="Ej.: la coordinación con la familia"></div>` : ''}
+    <div><label>Duración</label><div class="row" style="gap:6px">${DURS.map(([v, t]) => `<button class="sm ${seg === v ? 'pri' : 'ghost'}" data-dur="${v}">${t}</button>`).join('')}<input id="c-min" type="number" min="0.5" max="40" step="0.5" style="width:90px" value="${seg / 60}" aria-label="Minutos"><span class="note">min</span></div></div>
+    <div><label for="c-kw">Palabras clave que verás al grabar <span class="note">(opcional)</span></label><input id="c-kw" value="${esc(c.kw != null && c.kw !== '' ? c.kw : p.kw)}" placeholder="2-5 palabras"></div>
+    ${seg >= 60 ? `<label class="check"><input type="checkbox" id="c-adc" ${c.est === 'adc' ? 'checked' : ''}><span>Con apertura y cierre <span class="note">· para entrenar las frases de enlace y las pausas</span></span></label>` : ''}
+  </div>`;
+}
+function enlazarCarta() {
+  const pz = $('#c-pz'); if (!pz) return;
+  const c = cfg.carta, upd = () => { guardarCfg(); vEnsayo(); };
+  pz.onchange = () => { c.id = pz.value; c.seg = null; c.kw = null; upd(); };
+  $$('[data-dur]').forEach(b => b.onclick = () => { c.seg = +b.dataset.dur; upd(); });
+  $('#c-min').onchange = e => { const v = +e.target.value; if (v > 0) { c.seg = Math.round(Math.min(40, v) * 60); upd(); } };
+  $('#c-kw').onchange = e => { c.kw = e.target.value; upd(); };
+  const lib = $('#c-lib'); if (lib) lib.onchange = e => { c.libre = e.target.value; upd(); };
+  const adc = $('#c-adc'); if (adc) adc.onchange = e => { c.est = e.target.checked ? 'adc' : 'uno'; upd(); };
+}
+function practicar(id, seg) { cfg.carta = Object.assign({}, DEF.carta, { id, seg: seg || null }); guardarCfg(); modoSel = 'carta'; modoExtra = null; ir('ensayo'); }
 
 /* =========================================================
    ESCENARIO DE GRABACIÓN
@@ -340,18 +407,22 @@ async function grabar(m) {
   if (!R) return stopTracks();
   const cam = $('#cam'); cam.srcObject = R.stream; try { await cam.play(); } catch (e) {}
   R.av = new AnalizadorVideo();
-  if (cfg.analizar) {
+  if (cfg.analizar && cfg.rapido) {
+    cargarModelos().then(ok => { if (ok && R && R.estado === 'rec' && !R.av.activo) R.av.iniciar(cam, R.reloj); });
+  } else if (cfg.analizar) {
     const ok = await cargarModelos(t => t && ov(`<div>${esc(t)}</div><p>La primera vez tarda un poco. Después funciona sin conexión.</p>`));
     if (!R) return;
     if (ok) {
-      ov(`<div>Mira a la cámara</div><p>Como si miraras al tribunal. Quédate quieta 3 segundos.</p><div class="prog"><b id="ov-prog"></b></div>`);
+      ov(`<div>Mira a la cámara</div><p>Como si miraras al tribunal. Quédate quieta 3 segundos.</p><div class="prog"><b id="ov-prog"></b></div><div><button class="st-end" id="ov-skip">Saltar</button></div>`);
+      $('#ov-skip').onclick = e => { e.stopPropagation(); if (R) R.saltar = true; };
       await new Promise(r => setTimeout(r, 900));
-      const okc = await R.av.calibrar(cam, 2.6, p => { const b = $('#ov-prog'); if (b) b.style.width = Math.round(p * 100) + '%'; });
-      if (!okc) { ov(`<div>No te veo bien la cara</div><p>Acércate un poco o pon más luz de frente. La grabación funciona igual, pero la mirada se medirá peor.</p>`); await new Promise(r => setTimeout(r, 2500)); }
+      const okc = R.saltar ? false : await R.av.calibrar(cam, 2.6, p => { const b = $('#ov-prog'); if (b) b.style.width = Math.round(p * 100) + '%'; }, () => !R || R.saltar);
+      if (!R) return;
+      if (!okc && !R.saltar) { ov(`<div>No te veo bien la cara</div><p>Acércate un poco o pon más luz de frente. La grabación funciona igual, pero la mirada se medirá peor.</p>`); await new Promise(r => setTimeout(r, 2500)); }
     } else { ov(`<div>El análisis de vídeo no está disponible</div><p>Se grabará el vídeo igual. Podrás revisarlo con las tres pasadas.</p>`); await new Promise(r => setTimeout(r, 2500)); }
   }
   if (!R) return;
-  for (const n of [3, 2, 1]) { ov(`<div>Posición inicial</div><p>Pies a la altura de los hombros y manos juntas a la cintura.</p><div class="big">${n}</div>`); await new Promise(r => setTimeout(r, 1000)); if (!R) return; }
+  if (!cfg.rapido) for (const n of [3, 2, 1]) { if (R.ya) break; ov(`<div>Posición inicial</div><p>Pies a la altura de los hombros y manos juntas a la cintura.</p><div class="big">${n}</div><div><button class="st-next" id="ov-ya">Empezar ya</button></div>`); $('#ov-ya').onclick = e => { e.stopPropagation(); if (R) R.ya = true; }; await new Promise(r => setTimeout(r, 1000)); if (!R) return; }
   ov('');
   iniciarGrabacion();
 }
@@ -370,7 +441,7 @@ function iniciarGrabacion() {
   R.t0 = performance.now(); R.estado = 'rec';
   const reloj = () => (performance.now() - R.t0) / 1000;
   R.reloj = reloj;
-  if (cfg.analizar && R.av.disponible) R.av.iniciar($('#cam'), reloj);
+  if (cfg.analizar && R.av.disponible && !R.av.activo) R.av.iniciar($('#cam'), reloj);
   try { R.ctx = new (window.AudioContext || window.webkitAudioContext)(); R.aa = new AnalizadorAudio(R.ctx, R.ctx.createMediaStreamSource(R.stream)); R.aa.iniciar(reloj); } catch (e) { R.aa = null; }
   if (cfg.transcribir && transcripcionDisponible()) { R.tr = new Transcriptor(); R.mulVivo = 0; $('#st-mul').hidden = false; R.tr.iniciar(reloj, it => { R.mulVivo += analizarTexto([it]).mul.length; $('#st-mul').textContent = R.mulVivo + ' muletillas'; }); }
   $('#stage').classList.add('rec'); $('#st-reclbl').textContent = 'Grabando';
